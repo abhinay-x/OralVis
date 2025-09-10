@@ -33,9 +33,7 @@ const userSchema = new mongoose.Schema({
     type: String,
     sparse: true,
     unique: true,
-    required: function() {
-      return this.role === 'patient';
-    }
+    // Not explicitly required; it will be auto-generated in a pre('validate') hook for patients
   },
   avatar: {
     type: String,
@@ -85,13 +83,30 @@ userSchema.pre('save', async function(next) {
 });
 
 // Pre-save middleware to generate patient ID
-userSchema.pre('save', async function(next) {
+// Generate patient ID before validation so required validators pass
+// Use a synchronous generator to avoid async timing issues during validation
+userSchema.pre('validate', function(next) {
   if (this.role === 'patient' && !this.patientId) {
-    // Generate unique patient ID
-    const count = await mongoose.model('User').countDocuments({ role: 'patient' });
-    this.patientId = `P${String(count + 1).padStart(6, '0')}`;
+    // High-entropy unique ID: P + epoch ms + 4-digit random
+    const rand = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
+    this.patientId = `P${Date.now()}${rand}`;
   }
   next();
+});
+
+// Ensure there is only one admin in the system
+userSchema.pre('validate', async function(next) {
+  try {
+    if (this.isModified('role') && this.role === 'admin') {
+      const existingAdmin = await mongoose.model('User').findOne({ role: 'admin', _id: { $ne: this._id } });
+      if (existingAdmin) {
+        return next(new Error('Only one admin account is allowed'));
+      }
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Instance method to check password

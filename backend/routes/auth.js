@@ -31,8 +31,8 @@ const registerValidation = [
     .withMessage('Password must contain at least one uppercase letter, one lowercase letter, and one number'),
   body('role')
     .optional()
-    .isIn(['patient', 'admin'])
-    .withMessage('Role must be either patient or admin')
+    .equals('patient')
+    .withMessage('Public registration supports only patient role')
 ];
 
 const loginValidation = [

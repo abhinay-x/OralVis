@@ -5,6 +5,7 @@ import Submission from '../models/Submission.js';
 import User from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { generatePDF } from '../utils/pdfGenerator.js';
+import { analyzeImage } from '../utils/aiAnalyzer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,9 +57,32 @@ export const createSubmission = async (req, res, next) => {
     // Populate creator info
     await submission.populate('createdBy', 'name email role');
 
+    // Kick off AI analysis (non-blocking for initial response)
+    (async () => {
+      try {
+        const analysis = await analyzeImage({
+          imagePath,
+          patientName,
+          patientEmail,
+          patientId: finalPatientId
+        });
+
+        submission.findings = analysis.findings;
+        submission.recommendations = analysis.recommendations;
+        submission.urgency = analysis.urgency || 'medium';
+        submission.annotationData = analysis.annotationData;
+        submission.status = 'annotated';
+        submission.annotatedBy = null; // system/auto
+        submission.annotationDate = new Date();
+        await submission.save();
+      } catch (aiErr) {
+        console.error('AI analysis failed:', aiErr.message || aiErr);
+      }
+    })();
+
     res.status(201).json({
       success: true,
-      message: 'Submission created successfully',
+      message: 'Submission created successfully. Analysis in progress.',
       submission
     });
   } catch (error) {

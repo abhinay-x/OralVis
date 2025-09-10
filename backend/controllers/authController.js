@@ -42,7 +42,7 @@ const sendTokenResponse = (user, statusCode, res) => {
 // @access  Public
 export const register = async (req, res, next) => {
   try {
-    const { name, email, password, role = 'patient' } = req.body;
+    const { name, email, password } = req.body;
 
     // Validate input
     if (!name || !email || !password) {
@@ -55,18 +55,11 @@ export const register = async (req, res, next) => {
       return next(new AppError('User already exists with this email', 400));
     }
 
-    // Validate role
-    if (!['patient', 'admin'].includes(role)) {
-      return next(new AppError('Invalid role specified', 400));
-    }
+    // Enforce patient-only registration via API
+    const role = 'patient';
 
     // Create user
-    const user = await User.create({
-      name,
-      email,
-      password,
-      role
-    });
+    const user = await User.create({ name, email, password, role });
 
     // Update last login
     await user.updateLastLogin();
