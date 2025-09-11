@@ -5,7 +5,6 @@ import helmet from 'helmet';
 import compression from 'compression';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -18,8 +17,10 @@ import adminRoutes from './routes/admin.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
 
-// Load environment variables
-dotenv.config();
+// Load environment variables in development
+if (process.env.NODE_ENV !== 'production') {
+  import('dotenv').then(dotenv => dotenv.config());
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -106,18 +107,21 @@ app.use(errorHandler);
 
 // Database connection
 const connectDB = async () => {
+  if (!process.env.MONGO_URI) {
+    console.error('❌ MONGO_URI environment variable not defined');
+    process.exit(1);
+  }
+  
   try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
-    
-    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
-  } catch (error) {
-    console.error('❌ Database connection error:', error.message);
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log('✅ MongoDB connected');
+  } catch (err) {
+    console.error(`❌ Database connection error: ${err.message}`);
     process.exit(1);
   }
 };
+
+connectDB();
 
 // Graceful shutdown
 const gracefulShutdown = () => {
@@ -136,8 +140,6 @@ process.on('SIGTERM', gracefulShutdown);
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
-  await connectDB();
-  
   app.listen(PORT, () => {
     console.log(`🚀 OralVis Healthcare API running on port ${PORT}`);
     console.log(`📱 Environment: ${process.env.NODE_ENV}`);
