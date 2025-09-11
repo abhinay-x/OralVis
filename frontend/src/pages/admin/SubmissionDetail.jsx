@@ -198,8 +198,18 @@ const SubmissionDetail = () => {
     canvas.backgroundVpt = true;
     canvas.perPixelTargetFind = false;
 
+    // Helper to resolve relative URLs (e.g., /uploads/...) against backend base
+    const rawBase = import.meta.env.VITE_API_BASE_URL || '/api';
+    const backendBase = rawBase.replace(/\/?api$/, '');
+    const resolveUrl = (u) => {
+      if (!u) return '';
+      if (/^https?:\/\//i.test(u)) return u;
+      const path = u.startsWith('/') ? u : `/${u}`;
+      return `${backendBase}${path}`;
+    };
+
     // Load the image
-    fabric.Image.fromURL(submission.originalImageUrl, (img) => {
+    fabric.Image.fromURL(resolveUrl(submission.originalImageUrl), (img) => {
       // If unmounted or canvas changed, skip
       if (!isMountedRef.current || !fabricCanvasRef.current) return;
       const currentCanvas = fabricCanvasRef.current;
