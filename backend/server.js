@@ -103,6 +103,11 @@ app.use('/api/auth', authRoutes);
 app.use('/api/submissions', submissionRoutes);
 app.use('/api/admin', adminRoutes);
 
+// Debug endpoint to test routing
+app.get('/api/test', (req, res) => {
+  res.json({ message: 'API routing is working', timestamp: new Date().toISOString() });
+});
+
 // Root endpoint
 app.get('/', (req, res) => {
   res.json({
