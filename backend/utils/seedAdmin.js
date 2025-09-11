@@ -6,29 +6,45 @@ dotenv.config();
 
 const seedAdmin = async () => {
   try {
-    await mongoose.connect(process.env.MONGODB_URI);
-    console.log('Connected to MongoDB');
-
-    // Check if admin already exists
-    const existingAdmin = await User.findOne({ role: 'admin' });
-    
-    if (existingAdmin) {
-      console.log('Admin user already exists:', existingAdmin.email);
-      process.exit(0);
+    const uri = process.env.MONGO_URI || process.env.MONGODB_URI;
+    if (!uri) {
+      throw new Error('MONGO_URI/MONGODB_URI is not set');
     }
 
-    // Create admin user
-    const adminUser = await User.create({
-      name: 'Admin User',
-      email: 'admin@oralvis.com',
-      password: 'Admin123!',
-      role: 'admin'
-    });
+    await mongoose.connect(uri);
+    console.log('Connected to MongoDB');
 
-    console.log('✅ Admin user created successfully:');
-    console.log('Email:', adminUser.email);
-    console.log('Password: Admin123!');
-    console.log('Role:', adminUser.role);
+    // Optional: allow overriding default credentials through env
+    const adminEmail = process.env.ADMIN_EMAIL || 'admin@oralvis.com';
+    const adminPassword = process.env.ADMIN_PASSWORD || 'Admin123!';
+
+    // Find existing admin (any admin)
+    let adminUser = await User.findOne({ role: 'admin' });
+
+    if (adminUser) {
+      // Reactivate and optionally reset password
+      const updates = { isActive: true };
+      if (process.env.RESET_ADMIN_PASSWORD === 'true' && adminPassword) {
+        adminUser.password = adminPassword;
+      }
+      adminUser.isActive = true;
+      await adminUser.save();
+      console.log('✅ Admin user reactivated:', adminUser.email);
+    } else {
+      // Create admin user
+      adminUser = await User.create({
+        name: 'Admin User',
+        email: adminEmail,
+        password: adminPassword,
+        role: 'admin',
+        isActive: true
+      });
+      console.log('✅ Admin user created successfully:', adminUser.email);
+    }
+
+    console.log('Login credentials:');
+    console.log(' Email:', adminUser.email);
+    console.log(' Password:', process.env.RESET_ADMIN_PASSWORD === 'true' ? adminPassword : '(unchanged)');
 
     process.exit(0);
   } catch (error) {
