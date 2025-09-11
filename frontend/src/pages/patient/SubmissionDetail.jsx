@@ -11,6 +11,16 @@ const SubmissionDetail = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Resolve relative URLs (e.g., /uploads/...) against backend base
+  const rawBase = import.meta.env.VITE_API_BASE_URL || '/api';
+  const backendBase = rawBase.replace(/\/?api$/, '');
+  const resolveUrl = (u) => {
+    if (!u) return '';
+    if (/^https?:\/\//i.test(u)) return u;
+    const path = u.startsWith('/') ? u : `/${u}`;
+    return `${backendBase}${path}`;
+  };
+
   useEffect(() => {
     const fetch = async () => {
       try {
@@ -110,7 +120,7 @@ const SubmissionDetail = () => {
             {/* Image */}
             <div className="md:w-1/2">
               <img
-                src={submission.originalImageUrl}
+                src={resolveUrl(submission.originalImageUrl)}
                 alt="Dental submission"
                 className="w-full rounded-lg border border-gray-200"
               />

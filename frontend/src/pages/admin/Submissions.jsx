@@ -18,6 +18,15 @@ import {
 import toast from 'react-hot-toast';
 
 const AdminSubmissions = () => {
+  // Resolve image/report URLs against backend host in production
+  const rawBase = import.meta.env.VITE_API_BASE_URL || '/api';
+  const backendBase = rawBase.replace(/\/?api$/, '');
+  const resolveUrl = (u) => {
+    if (!u) return '';
+    if (/^https?:\/\//i.test(u)) return u;
+    const path = u.startsWith('/') ? u : `/${u}`;
+    return `${backendBase}${path}`;
+  };
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -226,7 +235,7 @@ const AdminSubmissions = () => {
                   {/* Image */}
                   <div className="aspect-w-16 aspect-h-12 bg-gray-200">
                     <img
-                      src={submission.originalImageUrl}
+                      src={resolveUrl(submission.originalImageUrl)}
                       alt="Dental submission"
                       className="w-full h-48 object-cover"
                     />
