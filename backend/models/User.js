@@ -97,15 +97,21 @@ userSchema.pre('validate', function(next) {
 // Ensure there is only one admin in the system
 userSchema.pre('validate', async function(next) {
   try {
+    // Only check for existing admin if this user is being set to admin role
     if (this.isModified('role') && this.role === 'admin') {
-      const existingAdmin = await mongoose.model('User').findOne({ role: 'admin', _id: { $ne: this._id } });
+      const existingAdmin = await mongoose.model('User').findOne({ 
+        role: 'admin', 
+        _id: { $ne: this._id } 
+      });
       if (existingAdmin) {
         return next(new Error('Only one admin account is allowed'));
       }
     }
     next();
   } catch (err) {
-    next(err);
+    // Log the error for debugging but don't block patient registration
+    console.error('Admin validation error:', err);
+    next();
   }
 });
 

@@ -61,11 +61,9 @@ export const register = async (req, res, next) => {
     // Create user
     const user = await User.create({ name, email, password, role });
 
-    // Update last login
-    await user.updateLastLogin();
-
     sendTokenResponse(user, 201, res);
   } catch (error) {
+    console.error('Registration error:', error);
     next(error);
   }
 };
