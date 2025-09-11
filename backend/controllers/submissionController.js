@@ -117,6 +117,11 @@ export const getSubmissions = async (req, res, next) => {
       query.status = status;
     }
 
+    // Filter by urgency (optional)
+    if (req.query.urgency && ['low', 'medium', 'high', 'urgent'].includes(req.query.urgency)) {
+      query.urgency = req.query.urgency;
+    }
+
     // Search functionality
     if (search) {
       query.$or = [
@@ -137,7 +142,39 @@ export const getSubmissions = async (req, res, next) => {
       ]
     };
 
-    const submissions = await Submission.paginate(query, options);
+    // Support both plugin-based and manual pagination
+    let submissions;
+    if (typeof Submission.paginate === 'function') {
+      submissions = await Submission.paginate(query, options);
+    } else {
+      const pageNum = parseInt(page) || 1;
+      const limitNum = parseInt(limit) || 10;
+
+      const findQuery = Submission.find(query)
+        .sort(options.sort)
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum);
+
+      // Apply populate manually when not using the plugin
+      if (Array.isArray(options.populate)) {
+        options.populate.forEach(pop => findQuery.populate(pop));
+      }
+
+      const [docs, totalDocs] = await Promise.all([
+        findQuery,
+        Submission.countDocuments(query)
+      ]);
+
+      const totalPages = Math.max(1, Math.ceil(totalDocs / limitNum));
+      submissions = {
+        docs,
+        page: pageNum,
+        totalPages,
+        totalDocs,
+        hasNextPage: pageNum < totalPages,
+        hasPrevPage: pageNum > 1
+      };
+    }
 
     res.status(200).json({
       success: true,

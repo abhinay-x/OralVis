@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { submissionsAPI } from '../../services/api';
+import { useNavigate } from 'react-router-dom';
 import { 
   Search, 
   Filter, 
@@ -16,6 +17,7 @@ import {
 import toast from 'react-hot-toast';
 
 const Submissions = () => {
+  const navigate = useNavigate();
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -296,7 +298,10 @@ const Submissions = () => {
                         </button>
                       )}
                       
-                      <button className="btn btn-outline btn-sm flex items-center space-x-2">
+                      <button
+                        onClick={() => navigate(`/submissions/${submission._id}`)}
+                        className="btn btn-outline btn-sm flex items-center space-x-2"
+                      >
                         <Eye className="w-4 h-4" />
                         <span>View Details</span>
                       </button>

@@ -21,8 +21,11 @@ import {
   CheckCircle,
   Palette,
   RotateCcw,
+  RotateCw,
+  Hand,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  RefreshCcw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -30,46 +33,137 @@ const SubmissionDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const canvasRef = useRef(null);
+  const canvasContainerRef = useRef(null);
   const fabricCanvasRef = useRef(null);
+  const isMountedRef = useRef(false);
   
   const [submission, setSubmission] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [activetool, setActiveTool] = useState('select');
+  const [generating, setGenerating] = useState(false);
+  const [activeTool, setActiveTool] = useState('select');
   const [strokeColor, setStrokeColor] = useState('#ff0000');
   const [strokeWidth, setStrokeWidth] = useState(3);
   const [findings, setFindings] = useState('');
   const [recommendations, setRecommendations] = useState('');
   const [urgency, setUrgency] = useState('medium');
   const [annotations, setAnnotations] = useState([]);
+  const activeToolRef = useRef('select');
+  const [history, setHistory] = useState([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const historyRef = useRef([]);
+  const historyIndexRef = useRef(-1);
+  const selectionRef = useRef(null);
 
   useEffect(() => {
+    isMountedRef.current = true;
     fetchSubmission();
+
+    return () => {
+      isMountedRef.current = false;
+      if (fabricCanvasRef.current) {
+        try {
+          fabricCanvasRef.current.dispose();
+        } catch (e) {
+          // ignore dispose errors
+        }
+        fabricCanvasRef.current = null;
+      }
+    };
   }, [id]);
+
+  const resetView = () => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    canvas.requestRenderAll();
+  };
+
+  const setupPan = () => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    let isDragging = false;
+    let lastPosX = 0, lastPosY = 0;
+
+    const onMouseDown = (opt) => {
+      if (activeToolRef.current !== 'hand') return;
+      isDragging = true;
+      const e = opt.e;
+      lastPosX = e.clientX;
+      lastPosY = e.clientY;
+      canvas.setCursor('grabbing');
+      canvas.forEachObject((o) => { o.selectable = false; o.evented = false; });
+      // Prevent object hit testing and selection while panning
+      canvas.skipTargetFind = true;
+      canvas.discardActiveObject();
+      canvas.requestRenderAll();
+    };
+    const onMouseMove = (opt) => {
+      if (!isDragging || activeToolRef.current !== 'hand') return;
+      const e = opt.e;
+      const dx = e.clientX - lastPosX;
+      const dy = e.clientY - lastPosY;
+      canvas.relativePan(new fabric.Point(dx, dy));
+      lastPosX = e.clientX;
+      lastPosY = e.clientY;
+      canvas.requestRenderAll();
+    };
+    const onMouseUp = () => {
+      if (activeToolRef.current !== 'hand') return;
+      isDragging = false;
+      canvas.setCursor('grab');
+      // Restore interactivity when pan stops
+      canvas.forEachObject((o) => { o.selectable = true; o.evented = true; });
+      canvas.skipTargetFind = false;
+      canvas.requestRenderAll();
+    };
+
+    // Attach handlers (they will no-op when tool changes)
+    canvas.off('mouse:down');
+    canvas.off('mouse:move');
+    canvas.off('mouse:up');
+    canvas.on('mouse:down', onMouseDown);
+    canvas.on('mouse:move', onMouseMove);
+    canvas.on('mouse:up', onMouseUp);
+    canvas.setCursor('grab');
+  };
+
+  // Update brush when properties change
+  useEffect(() => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    if (canvas.freeDrawingBrush) {
+      canvas.freeDrawingBrush.width = strokeWidth;
+      canvas.freeDrawingBrush.color = strokeColor;
+    }
+    // Update selected object stroke properties if present
+    const sel = selectionRef.current;
+    if (sel) {
+      if (sel.set) {
+        sel.set({ stroke: strokeColor, strokeWidth: strokeWidth });
+        canvas.requestRenderAll();
+      }
+    }
+  }, [strokeWidth, strokeColor]);
 
   useEffect(() => {
     if (submission && canvasRef.current) {
       initializeFabricCanvas();
     }
-    
-    return () => {
-      if (fabricCanvasRef.current) {
-        fabricCanvasRef.current.dispose();
-      }
-    };
+    // cleanup handled in outer effect
   }, [submission]);
 
   const fetchSubmission = async () => {
     try {
       setLoading(true);
       const response = await submissionsAPI.getById(id);
-      const submissionData = response.data;
+      const submissionData = response.data?.submission;
       
       setSubmission(submissionData);
-      setFindings(submissionData.findings || '');
-      setRecommendations(submissionData.recommendations || '');
-      setUrgency(submissionData.urgency || 'medium');
-      setAnnotations(submissionData.annotations || []);
+      setFindings(submissionData?.findings || '');
+      setRecommendations(submissionData?.recommendations || '');
+      setUrgency(submissionData?.urgency || 'medium');
+      setAnnotations(submissionData?.annotationData?.annotations || []);
     } catch (error) {
       console.error('Error fetching submission:', error);
       toast.error('Failed to load submission');
@@ -80,23 +174,38 @@ const SubmissionDetail = () => {
   };
 
   const initializeFabricCanvas = () => {
+    // Ensure the canvas DOM node is attached
+    if (!canvasRef.current || !canvasRef.current.isConnected) return;
+
     if (fabricCanvasRef.current) {
-      fabricCanvasRef.current.dispose();
+      try { fabricCanvasRef.current.dispose(); } catch (e) {}
+      fabricCanvasRef.current = null;
     }
 
+    // Compute container-based size for accurate pointer math
+    const containerEl = canvasContainerRef.current || canvasRef.current.parentElement;
+    const containerWidth = Math.max(400, containerEl?.clientWidth || 800);
+    const containerHeight = Math.max(300, Math.min(700, Math.round(containerWidth * 0.65)));
+
     const canvas = new fabric.Canvas(canvasRef.current, {
-      width: 800,
-      height: 600,
+      width: containerWidth,
+      height: containerHeight,
       backgroundColor: 'white'
     });
 
     fabricCanvasRef.current = canvas;
+    // Ensure background participates in viewport transforms (pan/zoom)
+    canvas.backgroundVpt = true;
+    canvas.perPixelTargetFind = false;
 
     // Load the image
     fabric.Image.fromURL(submission.originalImageUrl, (img) => {
+      // If unmounted or canvas changed, skip
+      if (!isMountedRef.current || !fabricCanvasRef.current) return;
+      const currentCanvas = fabricCanvasRef.current;
       // Scale image to fit canvas
-      const canvasWidth = canvas.getWidth();
-      const canvasHeight = canvas.getHeight();
+      const canvasWidth = currentCanvas.getWidth();
+      const canvasHeight = currentCanvas.getHeight();
       const imgWidth = img.width;
       const imgHeight = img.height;
       
@@ -112,12 +221,18 @@ const SubmissionDetail = () => {
         evented: false
       });
       
-      canvas.setBackgroundImage(img, canvas.renderAll.bind(canvas));
+      currentCanvas.setBackgroundImage(img, () => {
+        // make sure bg respects viewport transforms
+        currentCanvas.backgroundVpt = true;
+        currentCanvas.renderAll();
+      });
       
       // Load existing annotations
       if (annotations && annotations.length > 0) {
-        loadAnnotations(canvas);
+        loadAnnotations(currentCanvas);
       }
+      // Save initial state
+      safeSaveCanvasState(currentCanvas);
     });
 
     // Set up drawing mode
@@ -127,56 +242,128 @@ const SubmissionDetail = () => {
 
     // Handle object modifications
     canvas.on('object:modified', () => {
-      saveCanvasState();
+      if (!isMountedRef.current) return;
+      safeSaveCanvasState(canvas);
     });
 
     canvas.on('path:created', () => {
-      saveCanvasState();
+      if (!isMountedRef.current) return;
+      safeSaveCanvasState(canvas);
+    });
+
+    // Track selection
+    const updateSelectionRef = () => {
+      const active = canvas.getActiveObject();
+      selectionRef.current = active;
+    };
+    canvas.on('selection:created', updateSelectionRef);
+    canvas.on('selection:updated', updateSelectionRef);
+    canvas.on('selection:cleared', () => { selectionRef.current = null; });
+
+    // Wheel zoom
+    canvas.on('mouse:wheel', function(opt) {
+      const delta = opt.e.deltaY;
+      let zoom = canvas.getZoom();
+      zoom *= 0.999 ** delta;
+      zoom = Math.min(Math.max(zoom, 0.1), 3);
+      const point = new fabric.Point(opt.e.offsetX, opt.e.offsetY);
+      canvas.zoomToPoint(point, zoom);
+      opt.e.preventDefault();
+      opt.e.stopPropagation();
     });
   };
 
   const loadAnnotations = (canvas) => {
-    annotations.forEach(annotation => {
-      if (annotation.type === 'rectangle') {
-        const rect = new fabric.Rect({
-          left: annotation.left,
-          top: annotation.top,
-          width: annotation.width,
-          height: annotation.height,
-          fill: 'transparent',
-          stroke: annotation.stroke,
-          strokeWidth: annotation.strokeWidth
-        });
-        canvas.add(rect);
-      } else if (annotation.type === 'circle') {
-        const circle = new fabric.Circle({
-          left: annotation.left,
-          top: annotation.top,
-          radius: annotation.radius,
-          fill: 'transparent',
-          stroke: annotation.stroke,
-          strokeWidth: annotation.strokeWidth
-        });
-        canvas.add(circle);
-      } else if (annotation.type === 'arrow') {
-        const line = new fabric.Line([
-          annotation.x1, annotation.y1, annotation.x2, annotation.y2
-        ], {
-          stroke: annotation.stroke,
-          strokeWidth: annotation.strokeWidth,
-          selectable: true
-        });
-        canvas.add(line);
-      }
-    });
-    canvas.renderAll();
+    if (!annotations || annotations.length === 0) {
+      return;
+    }
+    try {
+      // If we stored Fabric object JSON (from canvas.toJSON().objects), enliven them
+      fabric.util.enlivenObjects(annotations, (objects) => {
+        objects.forEach(obj => canvas.add(obj));
+        canvas.renderAll();
+      });
+    } catch (e) {
+      // Fallback for legacy custom annotations
+      annotations.forEach(annotation => {
+        if (annotation.type === 'rectangle') {
+          const rect = new fabric.Rect({
+            left: annotation.left,
+            top: annotation.top,
+            width: annotation.width,
+            height: annotation.height,
+            fill: 'transparent',
+            stroke: annotation.stroke,
+            strokeWidth: annotation.strokeWidth
+          });
+          canvas.add(rect);
+        } else if (annotation.type === 'circle') {
+          const circle = new fabric.Circle({
+            left: annotation.left,
+            top: annotation.top,
+            radius: annotation.radius,
+            fill: 'transparent',
+            stroke: annotation.stroke,
+            strokeWidth: annotation.strokeWidth
+          });
+          canvas.add(circle);
+        } else if (annotation.type === 'arrow') {
+          const line = new fabric.Line([
+            annotation.x1, annotation.y1, annotation.x2, annotation.y2
+          ], {
+            stroke: annotation.stroke,
+            strokeWidth: annotation.strokeWidth,
+            selectable: true
+          });
+          canvas.add(line);
+        }
+      });
+      canvas.renderAll();
+    }
   };
 
-  const saveCanvasState = () => {
-    if (fabricCanvasRef.current) {
-      const canvasData = fabricCanvasRef.current.toJSON();
-      setAnnotations(canvasData.objects || []);
-    }
+  const safeSaveCanvasState = (canvas) => {
+    if (!canvas) return;
+    const canvasData = canvas.toJSON();
+    const objectsOnly = { objects: canvasData.objects || [] };
+    setAnnotations(objectsOnly.objects);
+    // push to history (truncate redo stack)
+    const next = historyRef.current.slice(0, historyIndexRef.current + 1);
+    next.push(objectsOnly);
+    historyRef.current = next;
+    historyIndexRef.current = historyIndexRef.current + 1;
+    setHistory(next);
+    setHistoryIndex(historyIndexRef.current);
+  };
+
+  const undo = () => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    if (historyIndexRef.current <= 0) return;
+    const targetState = historyRef.current[historyIndexRef.current - 1];
+    const bg = canvas.backgroundImage;
+    canvas.getObjects().forEach(o => canvas.remove(o));
+    canvas.loadFromJSON(targetState, () => {
+      canvas.setBackgroundImage(bg, canvas.renderAll.bind(canvas));
+      historyIndexRef.current = historyIndexRef.current - 1;
+      setHistoryIndex(historyIndexRef.current);
+      setAnnotations(targetState.objects || []);
+    });
+  };
+
+  const redo = () => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    if (historyIndexRef.current >= historyRef.current.length - 1) return;
+    const targetState = historyRef.current[historyIndexRef.current + 1];
+    const bg = canvas.backgroundImage;
+    canvas.getObjects().forEach(o => canvas.remove(o));
+    canvas.loadFromJSON(targetState, () => {
+      canvas.setBackgroundImage(bg, canvas.renderAll.bind(canvas));
+      historyIndexRef.current = historyIndexRef.current + 1;
+      setHistoryIndex(historyIndexRef.current);
+      setAnnotations(targetState.objects || []);
+    });
   };
 
   const setDrawingTool = (tool) => {
@@ -184,17 +371,31 @@ const SubmissionDetail = () => {
     if (!canvas) return;
 
     setActiveTool(tool);
+    activeToolRef.current = tool;
 
     switch (tool) {
       case 'select':
         canvas.isDrawingMode = false;
         canvas.selection = true;
+        canvas.defaultCursor = 'default';
+        canvas.setCursor('default');
+        canvas.forEachObject((o) => { o.selectable = true; o.evented = true; });
         break;
       case 'freehand':
         canvas.isDrawingMode = true;
         canvas.selection = false;
         canvas.freeDrawingBrush.width = strokeWidth;
         canvas.freeDrawingBrush.color = strokeColor;
+        canvas.setCursor('crosshair');
+        canvas.forEachObject((o) => { o.selectable = false; o.evented = false; });
+        break;
+      case 'hand':
+        canvas.isDrawingMode = false;
+        canvas.selection = false;
+        setupPan();
+        canvas.setCursor('grab');
+        canvas.defaultCursor = 'grab';
+        canvas.skipTargetFind = true;
         break;
       case 'rectangle':
       case 'circle':
@@ -202,6 +403,9 @@ const SubmissionDetail = () => {
         canvas.isDrawingMode = false;
         canvas.selection = false;
         setupShapeDrawing(tool);
+        canvas.setCursor('crosshair');
+        canvas.forEachObject((o) => { o.selectable = false; o.evented = false; });
+        canvas.skipTargetFind = false;
         break;
       default:
         break;
@@ -215,7 +419,7 @@ const SubmissionDetail = () => {
     let shape;
 
     const onMouseDown = (o) => {
-      if (activetool !== shapeType) return;
+      if (activeToolRef.current !== shapeType) return;
       
       isDown = true;
       const pointer = canvas.getPointer(o.e);
@@ -230,16 +434,22 @@ const SubmissionDetail = () => {
           height: 0,
           fill: 'transparent',
           stroke: strokeColor,
-          strokeWidth: strokeWidth
+          strokeWidth: strokeWidth,
+          selectable: true,
+          evented: true
         });
       } else if (shapeType === 'circle') {
         shape = new fabric.Circle({
           left: origX,
           top: origY,
+          originX: 'center',
+          originY: 'center',
           radius: 0,
           fill: 'transparent',
           stroke: strokeColor,
-          strokeWidth: strokeWidth
+          strokeWidth: strokeWidth,
+          selectable: true,
+          evented: true
         });
       } else if (shapeType === 'arrow') {
         shape = new fabric.Line([origX, origY, origX, origY], {
@@ -253,7 +463,7 @@ const SubmissionDetail = () => {
     };
 
     const onMouseMove = (o) => {
-      if (!isDown || activeTool !== shapeType) return;
+      if (!isDown || activeToolRef.current !== shapeType) return;
       
       const pointer = canvas.getPointer(o.e);
 
@@ -267,11 +477,15 @@ const SubmissionDetail = () => {
           top: Math.min(origY, pointer.y)
         });
       } else if (shapeType === 'circle') {
-        const radius = Math.abs(pointer.x - origX) / 2;
+        const dx = pointer.x - origX;
+        const dy = pointer.y - origY;
+        const radius = Math.sqrt(dx * dx + dy * dy) / 2;
+        const centerX = origX + dx / 2;
+        const centerY = origY + dy / 2;
         shape.set({
-          radius: radius,
-          left: Math.min(origX, pointer.x),
-          top: Math.min(origY, pointer.y)
+          radius,
+          left: centerX,
+          top: centerY
         });
       } else if (shapeType === 'arrow') {
         shape.set({
@@ -284,15 +498,17 @@ const SubmissionDetail = () => {
     };
 
     const onMouseUp = () => {
-      if (activeTool !== shapeType) return;
+      if (activeToolRef.current !== shapeType) return;
       
       isDown = false;
-      saveCanvasState();
+      safeSaveCanvasState(canvas);
       
       // Remove event listeners
       canvas.off('mouse:down', onMouseDown);
       canvas.off('mouse:move', onMouseMove);
       canvas.off('mouse:up', onMouseUp);
+      // Allow selecting objects again after drawing one
+      canvas.forEachObject((o) => { o.selectable = true; o.evented = true; });
     };
 
     canvas.on('mouse:down', onMouseDown);
@@ -301,11 +517,15 @@ const SubmissionDetail = () => {
   };
 
   const clearCanvas = () => {
-    if (fabricCanvasRef.current) {
-      fabricCanvasRef.current.clear();
-      initializeFabricCanvas();
-      setAnnotations([]);
-    }
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    // Remove only drawn objects; keep background
+    const objects = canvas.getObjects();
+    objects.forEach(o => canvas.remove(o));
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    setAnnotations([]);
+    safeSaveCanvasState(canvas);
   };
 
   const zoomIn = () => {
@@ -332,23 +552,28 @@ const SubmissionDetail = () => {
       const canvas = fabricCanvasRef.current;
       const annotatedImageData = canvas.toDataURL('image/png');
       
-      const annotationData = {
+      const payload = {
+        annotationData: {
+          annotations,
+          annotatedImageData
+        },
         findings,
         recommendations,
-        urgency,
-        annotations,
-        annotatedImageData
+        urgency
       };
 
-      await submissionsAPI.annotate(id, annotationData);
+      await submissionsAPI.annotate(id, payload);
       
       toast.success('Annotations saved successfully');
       
       // Refresh submission data
       await fetchSubmission();
+      // optimistically set status to annotated
+      setSubmission((prev) => prev ? { ...prev, status: 'annotated' } : prev);
     } catch (error) {
+      const message = error.response?.data?.message || 'Failed to save annotations';
       console.error('Error saving annotations:', error);
-      toast.error('Failed to save annotations');
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -356,14 +581,20 @@ const SubmissionDetail = () => {
 
   const generateReport = async () => {
     try {
-      const response = await submissionsAPI.generateReport(id);
+      if (submission?.status !== 'annotated') {
+        toast.error('Submission must be annotated before generating report');
+        return;
+      }
+      setGenerating(true);
+      await submissionsAPI.generatePDF(id);
       toast.success('Report generated successfully');
-      
-      // Refresh submission data to show updated status
       await fetchSubmission();
     } catch (error) {
+      const message = error.response?.data?.message || 'Failed to generate report';
       console.error('Error generating report:', error);
-      toast.error('Failed to generate report');
+      toast.error(message);
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -472,10 +703,11 @@ const SubmissionDetail = () => {
               {submission.status === 'annotated' && (
                 <button
                   onClick={generateReport}
-                  className="btn btn-success"
+                  disabled={generating}
+                  className="btn btn-success disabled:opacity-50"
                 >
                   <FileText className="w-4 h-4 mr-2" />
-                  Generate Report
+                  {generating ? 'Generating...' : 'Generate Report'}
                 </button>
               )}
             </div>
@@ -499,26 +731,47 @@ const SubmissionDetail = () => {
                 </div>
                 
                 <div className="flex items-center space-x-2">
-                  <button
+                  <button type="button"
+                    onClick={undo}
+                    className="btn btn-outline btn-sm"
+                    title="Undo"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button type="button"
+                    onClick={redo}
+                    className="btn btn-outline btn-sm"
+                    title="Redo"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                  </button>
+                  <button type="button"
+                    onClick={resetView}
+                    className="btn btn-outline btn-sm"
+                    title="Reset View"
+                  >
+                    <RefreshCcw className="w-4 h-4" />
+                  </button>
+                  <button type="button"
                     onClick={zoomOut}
                     className="btn btn-outline btn-sm"
                     title="Zoom Out"
                   >
                     <ZoomOut className="w-4 h-4" />
                   </button>
-                  <button
+                  <button type="button"
                     onClick={zoomIn}
                     className="btn btn-outline btn-sm"
                     title="Zoom In"
                   >
                     <ZoomIn className="w-4 h-4" />
                   </button>
-                  <button
+                  <button type="button"
                     onClick={clearCanvas}
                     className="btn btn-outline btn-sm text-red-600 hover:text-red-700"
-                    title="Clear All"
+                    title="Clear All Annotations"
                   >
-                    <RotateCcw className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -528,6 +781,7 @@ const SubmissionDetail = () => {
                 <div className="flex items-center space-x-2">
                   {[
                     { tool: 'select', icon: ArrowRight, label: 'Select' },
+                    { tool: 'hand', icon: Hand, label: 'Pan (Hand)' },
                     { tool: 'freehand', icon: Edit3, label: 'Freehand' },
                     { tool: 'rectangle', icon: Square, label: 'Rectangle' },
                     { tool: 'circle', icon: Circle, label: 'Circle' },
@@ -573,7 +827,7 @@ const SubmissionDetail = () => {
               </div>
 
               {/* Canvas */}
-              <div className="border border-gray-300 rounded-lg overflow-hidden bg-white">
+              <div ref={canvasContainerRef} className="border border-gray-300 rounded-lg overflow-hidden bg-white">
                 <canvas
                   ref={canvasRef}
                   className="block max-w-full"
@@ -714,4 +968,4 @@ const SubmissionDetail = () => {
   );
 };
 
-export default SubmissionDetail;
+export default SubmissionDetail; 

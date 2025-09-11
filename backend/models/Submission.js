@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import mongoosePaginate from 'mongoose-paginate-v2';
 
 const submissionSchema = new mongoose.Schema({
   patientId: {
@@ -127,6 +128,9 @@ const submissionSchema = new mongoose.Schema({
   toJSON: { virtuals: true },
   toObject: { virtuals: true }
 });
+
+// Enable pagination on the Submission model
+submissionSchema.plugin(mongoosePaginate);
 
 // Indexes for better query performance
 submissionSchema.index({ patientId: 1 });

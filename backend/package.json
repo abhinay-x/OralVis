@@ -1,4 +1,5 @@
 {
+  "$schema": "https://json.schemastore.org/package.json",
   "name": "oralvis-backend",
   "version": "1.0.0",
   "description": "OralVis Healthcare Backend - Dental Image Analysis Platform",
@@ -18,6 +19,7 @@
   "author": "OralVis Team",
   "license": "MIT",
   "dependencies": {
+    "@google/generative-ai": "^0.19.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.7.4",
     "cors": "^2.8.5",
@@ -28,12 +30,12 @@
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^7.6.0",
+    "mongoose-paginate-v2": "^1.9.1",
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
     "pdfkit": "^0.13.0",
     "sharp": "^0.33.5",
-    "uuid": "^9.0.1",
-    "@google/generative-ai": "^0.19.0"
+    "uuid": "^9.0.1"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"

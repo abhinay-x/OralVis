@@ -14,9 +14,12 @@ import Register from './pages/auth/Register';
 import PatientDashboard from './pages/patient/Dashboard';
 import PatientUpload from './pages/patient/Upload';
 import PatientSubmissions from './pages/patient/Submissions';
+import PatientSubmissionDetail from './pages/patient/SubmissionDetail';
 import AdminDashboard from './pages/admin/Dashboard';
 import AdminSubmissions from './pages/admin/Submissions';
 import SubmissionDetail from './pages/admin/SubmissionDetail';
+import Users from './pages/admin/Users';
+import UserDetail from './pages/admin/UserDetail';
 import NotFound from './pages/NotFound';
 
 // Layout wrapper component
@@ -86,6 +89,14 @@ const AppRoutes = () => {
             </ProtectedRoute>
           } 
         />
+        <Route 
+          path="/submissions/:id" 
+          element={
+            <ProtectedRoute role="patient">
+              <PatientSubmissionDetail />
+            </ProtectedRoute>
+          } 
+        />
 
         {/* Admin Routes */}
         <Route 
@@ -101,6 +112,22 @@ const AppRoutes = () => {
           element={
             <ProtectedRoute role="admin">
               <AdminSubmissions />
+            </ProtectedRoute>
+          } 
+        />
+        <Route 
+          path="/admin/users" 
+          element={
+            <ProtectedRoute role="admin">
+              <Users />
+            </ProtectedRoute>
+          } 
+        />
+        <Route 
+          path="/admin/users/:id" 
+          element={
+            <ProtectedRoute role="admin">
+              <UserDetail />
             </ProtectedRoute>
           } 
         />
