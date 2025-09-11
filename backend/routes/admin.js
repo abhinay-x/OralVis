@@ -103,13 +103,18 @@ router.get('/users', async (req, res, next) => {
       ];
     }
 
+    console.log('Users query:', query);
+
     const users = await User.find(query)
       .select('-password')
       .sort({ createdAt: -1 })
       .limit(limit * 1)
-      .skip((page - 1) * limit);
+      .skip((page - 1) * limit)
+      .lean(); // Use lean() for better performance
 
     const total = await User.countDocuments(query);
+
+    console.log(`Found ${users.length} users out of ${total} total`);
 
     res.status(200).json({
       success: true,
@@ -123,6 +128,7 @@ router.get('/users', async (req, res, next) => {
       }
     });
   } catch (error) {
+    console.error('Users endpoint error:', error);
     next(error);
   }
 });

@@ -131,6 +131,8 @@ export const getSubmissions = async (req, res, next) => {
       ];
     }
 
+    console.log('Submissions query:', query);
+
     const options = {
       page: parseInt(page),
       limit: parseInt(limit),

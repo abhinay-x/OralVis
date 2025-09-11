@@ -103,6 +103,11 @@ app.use('/api/auth', authRoutes);
 app.use('/api/submissions', submissionRoutes);
 app.use('/api/admin', adminRoutes);
 
+// Temporary: Also mount auth routes at root level for compatibility
+app.use('/auth', authRoutes);
+app.use('/submissions', submissionRoutes);
+app.use('/admin', adminRoutes);
+
 // Debug endpoint to test routing
 app.get('/api/test', (req, res) => {
   res.json({ message: 'API routing is working', timestamp: new Date().toISOString() });
