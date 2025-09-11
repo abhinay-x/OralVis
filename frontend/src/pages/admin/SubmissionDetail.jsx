@@ -558,14 +558,10 @@ const SubmissionDetail = () => {
     try {
       setSaving(true);
       
-      // Get canvas as image data
-      const canvas = fabricCanvasRef.current;
-      const annotatedImageData = canvas.toDataURL('image/png');
-      
       const payload = {
         annotationData: {
-          annotations,
-          annotatedImageData
+          // Send only vector annotations; backend doesn't require raster image
+          annotations
         },
         findings,
         recommendations,
